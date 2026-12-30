@@ -114,6 +114,21 @@ mod tests {
     }
 
     #[test]
+    fn web_page_uses_the_same_mapping() {
+        let page = include_str!("../web/index.html");
+        let (_, rest) = page
+            .split_once(r#"<script type="text/csv" id="mapping">"#)
+            .expect("web/index.html has no mapping");
+        let (web_mapping, _) = rest.split_once("</script>").unwrap();
+        let rows = |csv: &str| csv.trim().lines().map(str::to_string).collect::<Vec<_>>();
+        assert_eq!(
+            rows(web_mapping),
+            rows(MAPPING_CSV),
+            "copy mapping.csv into web/index.html"
+        );
+    }
+
+    #[test]
     fn code_must_be_from_1_to_65535() {
         assert_eq!(parse_code("1"), Ok(1));
         assert_eq!(parse_code(" 65535 "), Ok(65535));
