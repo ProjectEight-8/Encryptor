@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page may not contact any server, so a password cannot leave it. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Password cipher</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#eceff6, #070f26);
+  --panel: light-dark(#ffffff, #111f45);
+  --ink: light-dark(#0b1f4b, #eef2ff);
+  --soft: light-dark(#4b5b80, #aebbe0);
+  --line: light-dark(#8793b0, #6476ab);
+  --band: light-dark(#0b1f4b, #0d1a3d);
+  --accent: light-dark(#c70d53, #ff6fa5);
+  --on-accent: light-dark(#ffffff, #2a0212);
+}
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.55 "Red Hat Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header, main, footer { padding-inline: max(16px, calc((100% - 1040px) / 2)); }
+header { background: var(--band); color: #fff; padding-block: 36px 92px; }
+h1 { margin: 0; font-size: clamp(32px, 5vw, 46px); line-height: 1.05; }
+header p { margin: 10px 0 0; max-width: 60ch; color: #d3dcf7; }
+h2 { margin: 0 0 6px; font-size: 20px; line-height: 1.2; }
+
+main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: -60px; }
+.panel { background: var(--panel); border-radius: 14px; padding: 24px; }
+.wide { grid-column: 1 / -1; }
+form { display: grid; gap: 20px; }
+fieldset { border: 0; margin: 0; padding: 0; }
+legend, label.name { display: block; padding: 0; margin-bottom: 6px; font-weight: 600; }
+
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modes label {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 14px;
+  border: 2px solid var(--line); border-radius: 10px; font-weight: 600; cursor: pointer;
+}
+.modes label:has(:checked) { border-color: var(--accent); }
+.modes input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+
+input[type=text] {
+  width: 100%; min-height: 48px; padding: 8px 14px; border: 2px solid var(--line);
+  border-radius: 10px; background: transparent; color: inherit; font: 18px ui-monospace, Menlo, Consolas, monospace;
+}
+input[aria-invalid=true] { border-color: var(--accent); }
+.hint, .error { margin: 6px 0 0; font-size: 14px; }
+.hint { color: var(--soft); }
+.error { color: var(--accent); font-weight: 600; }
+.error:empty { display: none; }
+
+button {
+  min-height: 48px; padding: 8px 20px; border: 2px solid var(--accent); border-radius: 10px;
+  background: transparent; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer;
+}
+button.main { background: var(--accent); color: var(--on-accent); }
+:is(input, button):focus-visible, .modes label:focus-within { outline: 3px solid var(--ink); outline-offset: 2px; }
+.modes input:focus-visible { outline: none; }
+
+#result {
+  display: block; margin: 8px 0 14px; color: var(--accent); overflow-wrap: anywhere;
+  font: 700 clamp(28px, 5vw, 44px)/1.15 ui-monospace, Menlo, Consolas, monospace;
+}
+#warning { margin: 0 0 14px; font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+#table { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+#table li {
+  display: flex; justify-content: center; gap: 8px; padding: 8px 4px; border: 2px solid transparent;
+  border-radius: 8px; background: var(--bg); font: 17px ui-monospace, Menlo, Consolas, monospace;
+}
+#table b { color: var(--accent); }
+#table .same, #table .same b { color: var(--soft); font-weight: 400; }
+#table .used { border-color: var(--accent); }
+footer { padding-block: 24px 40px; color: var(--soft); font-size: 14px; }
+[hidden] { display: none !important; }
+@media (max-width: 720px) { main { grid-template-columns: minmax(0, 1fr); } .panel { padding: 20px 16px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Password cipher</h1>
+  <p>Swap each letter and digit for another one, as many times as you choose. Use the same level to get the password back.</p>
+</header>
+
+<main>
+  <form id="form" class="panel" novalidate autocomplete="off">
+    <fieldset>
+      <legend>Mode</legend>
+      <div class="modes">
+        <label><input type="radio" name="mode" id="mode-cipher" value="cipher" checked> Cipher</label>
+        <label><input type="radio" name="mode" id="mode-decipher" value="decipher"> Decipher</label>
+      </div>
+    </fieldset>
+    <div>
+      <label class="name" for="password" id="password-label">Plain password</label>
+      <input type="text" id="password" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="password-hint password-error">
+      <p class="hint" id="password-hint">Letters and digits only.</p>
+      <p class="error" id="password-error" role="alert"></p>
+    </div>
+    <div>
+      <label class="name" for="level">Encryption level</label>
+      <input type="text" id="level" inputmode="numeric" aria-describedby="level-hint level-error">
+      <p class="hint" id="level-hint">A whole number from 1 to 65535: how many times each character is swapped.</p>
+      <p class="error" id="level-error" role="alert"></p>
+    </div>
+    <button class="main" id="submit">Cipher password</button>
+  </form>
+
+  <section class="panel" id="answer" aria-live="polite">
+    <h2 id="result-title">Encrypted password</h2>
+    <p class="hint" id="empty">Fill in the form and your result will appear here.</p>
+    <output id="result" for="password level" hidden></output>
+    <p id="warning" hidden></p>
+    <div class="actions" id="actions" hidden>
+      <button type="button" id="copy">Copy</button>
+      <button type="button" id="reverse">Decipher this</button>
+    </div>
+  </section>
+
+  <section class="panel wide">
+    <h2 id="table-title"></h2>
+    <p class="hint">Grey pairs don't change at this level. Outlined pairs are used in your password.</p>
+    <ul id="table"></ul>
+  </section>
+</main>
+
+<footer>For learning only. This cipher is easy to break, so don't use it for real passwords.</footer>
+
+<!-- A copy of ../mapping.csv. `cargo test` fails if the two are different. -->
+<script type="text/csv" id="mapping">
+plain,encrypted
+a,a
+b,b
+c,f
+d,k
+e,g
+f,c
+g,d
+h,h
+i,l
+j,p
+k,u
+l,q
+m,m
+n,i
+o,e
+p,j
+q,n
+r,r
+s,v
+t,z
+u,w
+v,s
+w,o
+x,t
+y,x
+z,y
+0,0
+1,1
+2,3
+3,6
+4,4
+5,2
+6,5
+7,7
+8,9
+9,8
+</script>
+
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const rows = $('mapping').textContent.trim().split(/\r?\n/).slice(1).map((row) => row.split(','));
+  const forward = new Map(rows);
+  const backward = new Map(rows.map(([plain, encrypted]) => [encrypted, plain]));
+
+  const isCapital = (character) => character >= 'A' && character <= 'Z';
+  const toSmall = (character) => (isCapital(character) ? character.toLowerCase() : character);
+  const mode = () => ($('mode-cipher').checked ? 'cipher' : 'decipher');
+
+  // What every character becomes after `level` swaps in the current mode.
+  function tableFor(level) {
+    const step = mode() === 'cipher' ? forward : backward;
+    return new Map([...forward.keys()].map((start) => {
+      let current = start;
+      for (let i = 0; i < level; i++) current = step.get(current);
+      return [start, current];
+    }));
+  }
+
+  function substitute(text, table) {
+    return [...text].map((character) => {
+      const swapped = table.get(toSmall(character));
+      return isCapital(character) ? swapped.toUpperCase() : swapped;
+    }).join('');
+  }
+
+  function readLevel() {
+    const text = $('level').value.trim();
+    const level = Number(text);
+    return /^\d+$/.test(text) && level >= 1 && level <= 65535 ? level : null;
+  }
+
+  function passwordError(text) {
+    if (!text) return `Enter the ${mode() === 'cipher' ? 'plain' : 'encrypted'} password.`;
+    const unknown = [...text].find((character) => !forward.has(toSmall(character)));
+    if (unknown === undefined) return '';
+    const name = /\s/.test(unknown) ? 'A space' : `"${unknown}"`;
+    return `${name} can't be used. Use only letters a to z and digits 0 to 9.`;
+  }
+
+  function showError(id, message) {
+    $(`${id}-error`).textContent = message;
+    $(id).setAttribute('aria-invalid', String(Boolean(message)));
+  }
+
+  function drawTable() {
+    const level = readLevel() ?? 1;
+    const used = new Set([...$('password').value].map(toSmall));
+    $('table-title').textContent = `What each character becomes at level ${level}`;
+    $('table').replaceChildren(...[...tableFor(level)].map(([from, to]) => {
+      const item = document.createElement('li');
+      const result = document.createElement('b');
+      result.textContent = to;
+      item.append(from, ' → ', result);
+      item.classList.toggle('same', from === to);
+      item.classList.toggle('used', used.has(from));
+      return item;
+    }));
+  }
+
+  // Clears the last answer, so it never sits beside inputs it doesn't match.
+  function reset() {
+    const cipher = mode() === 'cipher';
+    $('password-label').textContent = cipher ? 'Plain password' : 'Encrypted password';
+    $('submit').textContent = cipher ? 'Cipher password' : 'Decipher password';
+    $('result-title').textContent = cipher ? 'Encrypted password' : 'Plain password';
+    $('reverse').textContent = cipher ? 'Decipher this' : 'Cipher this';
+    $('copy').textContent = 'Copy';
+    $('result').textContent = '';
+    for (const id of ['result', 'warning', 'actions']) $(id).hidden = true;
+    $('empty').hidden = false;
+    drawTable();
+  }
+
+  function submit() {
+    reset();
+    const password = $('password').value;
+    const level = readLevel();
+    showError('password', passwordError(password));
+    showError('level', level === null ? 'Enter a whole number from 1 to 65535.' : '');
+    const invalid = document.querySelector('#form [aria-invalid=true]');
+    if (invalid) return invalid.focus();
+
+    const result = substitute(password, tableFor(level));
+    $('result').textContent = result;
+    $('warning').textContent = `Level ${level} leaves this password unchanged. Try another level.`;
+    $('warning').hidden = !(mode() === 'cipher' && result === password);
+    $('empty').hidden = true;
+    $('result').hidden = $('actions').hidden = false;
+  }
+
+  $('form').addEventListener('submit', (event) => { event.preventDefault(); submit(); });
+  $('form').addEventListener('input', (event) => {
+    if (event.target.type === 'radio') showError('password', '');
+    else showError(event.target.id, '');
+    reset();
+  });
+
+  $('copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('result').textContent);
+      $('copy').textContent = 'Copied';
+    } catch {
+      getSelection().selectAllChildren($('result'));
+      $('copy').textContent = 'Selected: press Cmd or Ctrl + C';
+    }
+  });
+
+  $('reverse').addEventListener('click', () => {
+    const result = $('result').textContent;
+    $(mode() === 'cipher' ? 'mode-decipher' : 'mode-cipher').checked = true;
+    $('password').value = result;
+    submit();
+  });
+
+  reset();
+}
+</script>
+</body>
+</html>
